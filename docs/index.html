@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لوحة متابعة المدارس — ريماس كنترول</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Cairo', Tahoma, sans-serif; background: #f1f5f9; color: #1e293b; padding: 20px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 24px; }
+  header h1 { color: #0f2b5b; font-size: 26px; }
+  header p { color: #64748b; font-size: 14px; margin-top: 4px; }
+  .toolbar { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .toolbar input, .toolbar select {
+    padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 10px;
+    font-family: inherit; font-size: 14px; background: #fff;
+  }
+  .card {
+    background: #fff; border-radius: 16px; padding: 18px 20px; margin-bottom: 16px;
+    box-shadow: 0 2px 10px rgba(15,43,91,.07); border-right: 5px solid #0d7ee8;
+  }
+  .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .school-name { font-size: 18px; font-weight: 800; color: #0f2b5b; }
+  .badge { font-size: 12px; padding: 4px 12px; border-radius: 50px; font-weight: 700; }
+  .badge.today { background: #dcfce7; color: #15803d; }
+  .badge.stale { background: #fef3c7; color: #b45309; }
+  .badge.none  { background: #fee2e2; color: #b91c1c; }
+  .date-label { color: #64748b; font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 14px; }
+  .stat { background: #f8fafc; border-radius: 12px; padding: 10px; text-align: center; }
+  .stat .num { font-size: 22px; font-weight: 800; }
+  .stat .lbl { font-size: 12px; color: #64748b; margin-top: 2px; }
+  .num.green { color: #16a34a; } .num.red { color: #dc2626; }
+  .num.blue { color: #2563eb; } .num.amber { color: #d97706; } .num.purple { color: #7c3aed; }
+  .section-title { font-size: 13px; font-weight: 700; color: #475569; margin: 14px 0 6px; }
+  .mini-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 8px; }
+  .mini { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+  .mini b { display: block; font-size: 15px; }
+  .empty { text-align: center; color: #94a3b8; padding: 60px 0; font-size: 15px; }
+  #loading { text-align: center; color: #64748b; padding: 40px 0; }
+  .footer { text-align: center; color: #94a3b8; font-size: 12px; margin-top: 30px; }
+  .progress-bar { height: 8px; background: #e2e8f0; border-radius: 50px; overflow: hidden; margin-top: 6px; }
+  .progress-bar > div { height: 100%; background: linear-gradient(90deg,#0d7ee8,#25D366); border-radius: 50px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🖥️ لوحة متابعة المدارس</h1>
+    <p>تقارير يومية تلقائية — نظام ريماس كنترول</p>
+  </header>
+
+  <div class="toolbar">
+    <input type="date" id="dateFilter" title="التاريخ">
+    <button onclick="loadReports()" style="padding:8px 20px;border:none;border-radius:10px;background:#0f2b5b;color:#fff;font-family:inherit;font-weight:700;cursor:pointer">تحديث</button>
+    <span id="lastUpdate" style="align-self:center;color:#64748b;font-size:13px"></span>
+  </div>
+
+  <div id="loading">⏳ جاري تحميل التقارير...</div>
+  <div id="reports"></div>
+
+  <div class="footer">يتم التحديث تلقائياً كل 60 ثانية — آخر تحديث: <span id="clock"></span></div>
+</div>
+
+<script>
+const REPO = 'ahpall/remas-schools-hub';
+const API = `https://api.github.com/repos/${REPO}/contents`;
+
+function fmtDate(s) {
+  if (!s) return '—';
+  const d = new Date(s);
+  return isNaN(d) ? s : d.toLocaleDateString('ar-EG', {weekday:'long', year:'numeric', month:'long', day:'numeric'});
+}
+
+function stat(num, label, cls) {
+  return `<div class="stat"><div class="num ${cls||''}">${num ?? '—'}</div><div class="lbl">${label}</div></div>`;
+}
+
+async function fetchJSON(url) {
+  const r = await fetch(url, {cache: 'no-store'});
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function badgeFor(dateStr) {
+  const today = new Date().toISOString().slice(0,10);
+  if (dateStr === today) return '<span class="badge today">✅ محدث اليوم</span>';
+  if (dateStr) return `<span class="badge stale">🕐 آخر تقرير: ${dateStr}</span>`;
+  return '<span class="badge none">❌ لا توجد تقارير</span>';
+}
+
+function renderReport(r) {
+  const s = r.students || {};
+  const e = r.employees || {};
+  const m = r.marks_progress || {};
+  const pct = m.percent ?? (m.components_total ? Math.round(100*m.components_marked/m.components_total) : null);
+
+  let gradesHtml = '';
+  if (r.by_grade) {
+    const items = Object.entries(r.by_grade).map(([g,v]) =>
+      `<div class="mini"><b>${g}</b> حاضر:${v.present??0} غائب:${v.absent??0} متأخر:${v.late??0}</div>`
+    ).join('');
+    gradesHtml = `<div class="section-title">الحضور حسب الصف</div><div class="mini-grid">${items}</div>`;
+  }
+
+  return `
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <div class="school-name">🏫 ${r.school || r.school_key}</div>
+        <div class="date-label">${fmtDate(r.date)} — أُرسل: ${r.sent_at ? new Date(r.sent_at).toLocaleTimeString('ar-EG') : '—'}</div>
+      </div>
+      ${badgeFor(r.date)}
+    </div>
+    <div class="stats">
+      ${stat(s.total, 'إجمالي الطلاب', 'blue')}
+      ${stat(s.present, 'حاضر', 'green')}
+      ${stat(s.absent, 'غائب', 'red')}
+      ${stat(s.late, 'متأخر', 'amber')}
+      ${stat(s.absent_excused, 'غياب بعذر', '')}
+      ${stat(s.absent_unexcused, 'غياب بدون عذر', 'red')}
+      ${stat(r.warnings_today ?? 0, 'إنذارات اليوم', 'purple')}
+      ${stat(e.present ?? 0, 'معلمون حاضرون', 'blue')}
+    </div>
+    ${m.components_total ? `
+    <div class="section-title">نسبة رصد الدرجات (الترم: ${r.active_term||'—'})</div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="progress-bar" style="flex:1"><div style="width:${pct}%"></div></div>
+      <b>${pct}%</b><span style="color:#64748b;font-size:13px">(${m.components_marked}/${m.components_total} مكون)</span>
+    </div>` : ''}
+    ${gradesHtml}
+  </div>`;
+}
+
+async function loadReports() {
+  const box = document.getElementById('reports');
+  document.getElementById('loading').style.display = 'none';
+  box.innerHTML = '<div id="loading">⏳ جاري التحميل...</div>';
+  try {
+    const list = await fetchJSON(`${API}/reports/latest`);
+    const files = (Array.isArray(list) ? list : []).filter(f => f.name.endsWith('.json'));
+    if (!files.length) {
+      box.innerHTML = '<div class="empty">📭 لا توجد تقارير بعد — ستظهر هنا أول تقرير تُرسله المدارس</div>';
+      return;
+    }
+    const reports = await Promise.all(files.map(f => fetchJSON(f.download_url).catch(()=>null)));
+    reports.filter(Boolean).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    box.innerHTML = reports.filter(Boolean).map(renderReport).join('');
+    document.getElementById('lastUpdate').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
+  } catch (err) {
+    box.innerHTML = `<div class="empty">⚠️ تعذر تحميل التقارير: ${err.message}</div>`;
+  }
+}
+
+function tick() {
+  document.getElementById('clock').textContent = new Date().toLocaleString('ar-EG');
+}
+loadReports();
+setInterval(loadReports, 60000);
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
