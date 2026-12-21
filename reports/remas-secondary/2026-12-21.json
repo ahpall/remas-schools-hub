@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-21",
+  "sent_at": "2026-12-21T21:18:15",
+  "active_term": "term1",
+  "students": {
+    "total": 418,
+    "present": 0,
+    "absent": 418,
+    "late": 0,
+    "absent_excused": 0,
+    "absent_unexcused": 418
+  },
+  "by_grade": {
+    "الصف الأول": {
+      "total": 418,
+      "present": 0,
+      "absent": 418,
+      "late": 0
+    }
+  },
+  "employees": {
+    "present": 0,
+    "absent": 0,
+    "late": 0,
+    "is_late_count": 0
+  },
+  "warnings_today": 0,
+  "warnings_term": 0,
+  "marks_progress": {
+    "students_with_marks": 0,
+    "students_total": 418,
+    "students_percent": 0.0,
+    "components_marked": 0,
+    "components_total": 198,
+    "percent": 0.0
+  },
+  "app_version": "7.0-secondary",
+  "school": "مدرسة ريماس الثانوية",
+  "school_key": "remas-secondary"
+}
